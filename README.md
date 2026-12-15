@@ -15,63 +15,185 @@ Gerador assíncrono de relatórios CSV em larga escala, construído com **AWS La
 ## Como funciona
 
 ```mermaid
+---
+config:
+  theme: base
+  themeCSS: '.edgeLabel, .edgeLabel p, .labelBkg { background: none !important; } .edgeLabel rect { fill: none !important; }'
+  themeVariables:
+    primaryColor: '#ffffff00'
+    secondaryColor: '#ffffff00'
+    tertiaryColor: '#ffffff00'
+    mainBkg: '#ffffff00'
+    clusterBkg: '#ffffff00'
+    edgeLabelBackground: '#ffffff00'
+    actorBkg: '#ffffff00'
+    labelBoxBkgColor: '#ffffff00'
+    noteBkgColor: '#ffffff00'
+    primaryBorderColor: '#888888'
+    clusterBorder: '#888888'
+    actorBorder: '#888888'
+    labelBoxBorderColor: '#888888'
+    lineColor: '#888888'
+    signalColor: '#888888'
+    primaryTextColor: '#888888'
+    actorTextColor: '#888888'
+    signalTextColor: '#888888'
+    labelTextColor: '#888888'
+    loopTextColor: '#888888'
+    titleColor: '#888888'
+    textColor: '#888888'
+    nodeTextColor: '#888888'
+---
 flowchart LR
-    Client([Cliente]) -->|POST /generate-report| API[API Gateway]
-    API --> Queue[[SQS: generate_report_queue]]
-    Queue --> Lambda[Lambda: processReport]
-    Lambda -->|Scan paginado| Dynamo[(DynamoDB)]
-    Lambda -->|Multipart upload| S3[(S3: reports bucket)]
-    Lambda -->|URL pré-assinada 24h + e-mail| Resend{{Resend}}
-    Resend -->|Link de download| Client
-    Queue -.->|falha após 2 tentativas| DLQ[[SQS: DLQ]]
+    Client([Cliente]) --> API[generateReport]
+    API --> Queue[SQS]
+    Queue --> Worker[processReport]
+    Worker --> Dynamo[(DynamoDB)]
+    Worker --> S3[(S3)]
+    Worker --> Resend[Resend]
+    Resend -.-> Client
+    Queue -.-> DLQ[DLQ]
 ```
 
-O fluxo é totalmente assíncrono — a requisição HTTP retorna imediatamente e o trabalho pesado acontece em background:
+A requisição retorna na hora e o trabalho pesado roda em background:
 
 ```mermaid
+---
+config:
+  theme: base
+  themeCSS: '.edgeLabel, .edgeLabel p, .labelBkg { background: none !important; } .edgeLabel rect { fill: none !important; }'
+  themeVariables:
+    primaryColor: '#ffffff00'
+    secondaryColor: '#ffffff00'
+    tertiaryColor: '#ffffff00'
+    mainBkg: '#ffffff00'
+    clusterBkg: '#ffffff00'
+    edgeLabelBackground: '#ffffff00'
+    actorBkg: '#ffffff00'
+    labelBoxBkgColor: '#ffffff00'
+    noteBkgColor: '#ffffff00'
+    primaryBorderColor: '#888888'
+    clusterBorder: '#888888'
+    actorBorder: '#888888'
+    labelBoxBorderColor: '#888888'
+    lineColor: '#888888'
+    signalColor: '#888888'
+    primaryTextColor: '#888888'
+    actorTextColor: '#888888'
+    signalTextColor: '#888888'
+    labelTextColor: '#888888'
+    loopTextColor: '#888888'
+    titleColor: '#888888'
+    textColor: '#888888'
+    nodeTextColor: '#888888'
+---
 sequenceDiagram
-    participant C as Cliente
-    participant A as generateReport (HTTP)
-    participant Q as SQS
-    participant P as processReport (Lambda)
-    participant D as DynamoDB
-    participant S as S3
-    participant R as Resend
-
-    C->>A: POST /generate-report { userId, filters? }
-    A->>Q: SendMessage
-    A-->>C: 200 "O relatório está sendo gerado"
-    Q->>P: Entrega a mensagem
-    loop Para cada página de leads
-        P->>D: Scan paginado
-        P->>P: Monta CSV até o chunk atingir 6 MB
-        P->>S: UploadPart
+    Cliente->>API: POST /generate-report
+    API->>SQS: mensagem
+    API-->>Cliente: 200
+    SQS->>Worker: mensagem
+    loop páginas de leads
+        Worker->>DynamoDB: scan
+        Worker->>S3: upload part (6 MB)
     end
-    P->>S: CompleteMultipartUpload
-    P->>S: Gera URL pré-assinada (24h)
-    P->>R: Envia e-mail com o link
-    R-->>C: E-mail com link de download
+    Worker->>Resend: e-mail com URL pré-assinada
 ```
 
-**Pontos-chave:**
+| Aspecto            | Descrição                                                         |
+| ------------------ | ----------------------------------------------------------------- |
+| Memória            | CSV montado aos poucos e enviado em partes de **6 MB**.           |
+| Download           | URL **pré-assinada**, válida por **24 h**.                        |
+| Lifecycle do S3    | Objetos e uploads incompletos são apagados após **1 dia**.        |
+| Tolerância a falha | **DLQ** após 2 tentativas, com retenção de 14 dias.               |
 
-| Aspecto            | Descrição                                                                                                          |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Desacoplamento     | A requisição é desacoplada do processamento via **SQS**, mantendo a resposta rápida.                               |
-| Uso de memória     | O CSV é montado de forma incremental e enviado em partes de no mínimo **6 MB** (mínimo do multipart do S3 é 5 MB). |
-| Download seguro    | A URL de download é **pré-assinada e válida por 24 horas**.                                                        |
-| Lifecycle do S3    | O bucket **apaga os objetos após 1 dia** e aborta multipart uploads incompletos após 1 dia.                        |
-| Tolerância a falha | A fila possui uma **dead-letter queue** (`maxReceiveCount: 2`, retenção de 14 dias) para mensagens com falha.      |
+## Endpoints
+
+| Método | Rota               | Descrição                                           |
+| ------ | ------------------ | --------------------------------------------------- |
+| `POST` | `/populate-dynamo` | Popula a tabela de leads com dados falsos.          |
+| `POST` | `/generate-report` | Enfileira o relatório. Body: `{ userId, filters? }` |
+
+Body inválido retorna `400` com os campos com erro.
+
+## Arquitetura
+
+Camadas inspiradas em Clean Architecture: a aplicação depende só de **contratos** do domain, e um container de DI injeta as implementações da infra.
+
+```mermaid
+---
+config:
+  theme: base
+  themeCSS: '.edgeLabel, .edgeLabel p, .labelBkg { background: none !important; } .edgeLabel rect { fill: none !important; }'
+  themeVariables:
+    primaryColor: '#ffffff00'
+    secondaryColor: '#ffffff00'
+    tertiaryColor: '#ffffff00'
+    mainBkg: '#ffffff00'
+    clusterBkg: '#ffffff00'
+    edgeLabelBackground: '#ffffff00'
+    actorBkg: '#ffffff00'
+    labelBoxBkgColor: '#ffffff00'
+    noteBkgColor: '#ffffff00'
+    primaryBorderColor: '#888888'
+    clusterBorder: '#888888'
+    actorBorder: '#888888'
+    labelBoxBorderColor: '#888888'
+    lineColor: '#888888'
+    signalColor: '#888888'
+    primaryTextColor: '#888888'
+    actorTextColor: '#888888'
+    signalTextColor: '#888888'
+    labelTextColor: '#888888'
+    loopTextColor: '#888888'
+    titleColor: '#888888'
+    textColor: '#888888'
+    nodeTextColor: '#888888'
+---
+flowchart TB
+    subgraph Infra
+        Handlers[Handlers das Lambdas<br/>generate-report · populate-dynamo · process-report]
+        Impl[SQSGateway · S3StorageGateway · S3MPUGateway<br/>ResendEmailGateway · UsersDynamoDBRepository]
+    end
+
+    subgraph Shared
+        Adapters[lamdaHttpAdapter · lambdaSqsAdapter]
+    end
+
+    subgraph Application
+        Entries[GenerateReportController · PopulateDynamoController<br/>ProcessReportConsumer]
+        UseCases[GenerateReportUseCase · PopulateDatabaseUseCase<br/>ProcessReportUseCase]
+    end
+
+    subgraph Domain
+        Contracts[QueueGateway · StorageGateway · MPUGateway<br/>EmailGateway · UsersRepository · User]
+    end
+
+    subgraph Kernel
+        DI[Registry · @Injectable · @Schema]
+    end
+
+    Handlers -->|chama| Adapters
+    Adapters -->|resolve| Entries
+    Entries -->|executa| UseCases
+    UseCases -->|depende de| Contracts
+    Impl -. implementa .-> Contracts
+    DI -. injeta .-> UseCases
+```
+
+- **DI:** `@Injectable()` registra a classe e sua classe pai, então `SQSGateway extends QueueGateway` é injetado onde se pede `QueueGateway`. Implementações novas precisam ser importadas em [`container.ts`](src/kernel/di/container.ts).
+- **Validação:** `@Schema(zodSchema)` faz `Controller` e `Consumer` validarem a entrada antes do `handle`.
+- **Adapters:** cada handler é uma linha, como `lamdaHttpAdapter(GenerateReportController)`. Erros viram `400` (Zod), o status do `HttpError` ou `500`.
+- **Build:** o bundle passa pelo **SWC** para emitir a metadata dos decorators ([`esbuild.config.mts`](esbuild.config.mts)).
 
 ## Tech stack
 
-| Categoria     | Tecnologias                                                                 |
-| ------------- | --------------------------------------------------------------------------- |
-| **Runtime**   | Node.js 24 (ARM64), TypeScript (strict)                                     |
-| **Infra**     | Serverless Framework v4, esbuild                                            |
-| **AWS**       | Lambda, API Gateway (HTTP API), SQS (+ DLQ), DynamoDB, S3                   |
-| **Libraries** | AWS SDK v3, [Zod](https://zod.dev), [Resend](https://resend.com), [faker](https://fakerjs.dev) |
-| **Tooling**   | pnpm, Biome, Husky + lint-staged, Commitlint (conventional + gitmoji)       |
+| Categoria     | Tecnologias                                                                                                      |
+| ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Runtime**   | Node.js 24 (ARM64), TypeScript (strict)                                                                          |
+| **Infra**     | Serverless Framework v4, esbuild + SWC                                                                           |
+| **AWS**       | Lambda, API Gateway (HTTP API), SQS (+ DLQ), DynamoDB, S3                                                        |
+| **Libraries** | AWS SDK v3, [Zod](https://zod.dev), [Resend](https://resend.com), [faker](https://fakerjs.dev), reflect-metadata |
+| **Tooling**   | pnpm, Biome, Husky + lint-staged, Commitlint (conventional + gitmoji)                                            |
 
 ## Setup
 
@@ -94,13 +216,7 @@ pnpm install
 cp .env.example .env
 ```
 
-Preencha o arquivo `.env`:
-
-| Variável         | Descrição                            |
-| ---------------- | ------------------------------------ |
-| `RESEND_API_KEY` | API key usada para enviar o e-mail.  |
-
-> As demais variáveis (`LEADS_TABLE`, `GENERATE_REPORT_QUEUE_URL`, `REPORTS_BUCKET_NAME`) são injetadas no deploy a partir dos recursos provisionados.
+Preencha `RESEND_API_KEY`. As demais variáveis vêm dos recursos criados no deploy.
 
 ### 3. Faça o deploy
 
@@ -108,4 +224,4 @@ Preencha o arquivo `.env`:
 pnpm dlx serverless deploy
 ```
 
-> O deploy é feito na região `sa-east-1` por padrão (configurável no `serverless.yml`).
+Região padrão: `sa-east-1`. Para checar os tipos: `pnpm typecheck`.

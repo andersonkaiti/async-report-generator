@@ -3,6 +3,8 @@
   "editor.formatOnSave": true,
   "editor.codeActionsOnSave": {
     "source.biome": "always",
-    "source.fixAll.biome": "always"
+    "source.fixAll.biome": "always",
+    "source.addMissingImports.ts": "always",
+    "source.removeUnusedImports": "always"
   }
 }

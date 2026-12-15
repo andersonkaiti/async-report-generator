@@ -39,13 +39,11 @@ package:
 
 build:
   esbuild:
-    bundle: true
-    minify: true
-    sourcemap: false
+    configFile: ./esbuild.config.mts
 
 functions:
   populateDynamo:
-    handler: src/functions/http/populate-dynamo.handler
+    handler: src/infra/functions/http/populate-dynamo.handler
     timeout: 25
     memorySize: 1024
     events:
@@ -53,13 +51,13 @@ functions:
           path: /populate-dynamo
           method: POST
   generateReport:
-    handler: src/functions/http/generate-report.handler
+    handler: src/infra/functions/http/generate-report.handler
     events:
       - httpApi:
           path: /generate-report
           method: POST
   processReport:
-    handler: src/functions/queues/process-report.handler
+    handler: src/infra/functions/queues/process-report.handler
     timeout: 180
     memorySize: 1024
     events:

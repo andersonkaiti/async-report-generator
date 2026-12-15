@@ -1,0 +1,4 @@
+export const ONE_KILOBYTE = 1024
+export const ONE_MEGABYTE = 1024 * ONE_KILOBYTE
+
+export const MIN_CHUNK_SIZE = 6 * ONE_MEGABYTE

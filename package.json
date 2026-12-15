@@ -2,6 +2,7 @@
   "name": "async-report-generator",
   "types": "module",
   "scripts": {
+    "typecheck": "tsc --noEmit",
     "prepare": "husky & exit 0"
   },
   "license": "ISC",
@@ -21,9 +22,12 @@
     "@biomejs/biome": "2.5.15",
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
+    "@swc/core": "^1.16.30",
     "@types/aws-lambda": "^8.10.164",
     "@types/node": "^26.6.5",
     "commitlint-config-gitmoji": "^2.3.1",
+    "esbuild": "^0.28.2",
+    "esbuild-plugin-swc": "^1.0.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
     "typescript": "^7.0.2"
@@ -47,6 +51,7 @@
   },
   "dependencies": {
     "@faker-js/faker": "^10.6.0",
+    "reflect-metadata": "^0.2.2",
     "resend": "^6.34.1",
     "zod": "^4.6.7"
   }

@@ -1,6 +1,5 @@
 {
   "name": "async-report-generator",
-  "types": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "prepare": "husky & exit 0"

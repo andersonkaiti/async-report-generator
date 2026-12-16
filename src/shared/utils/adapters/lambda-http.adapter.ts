@@ -37,11 +37,9 @@ export function lamdaHttpAdapter(implementation: Constructor<Controller>) {
       if (error instanceof ZodError) {
         return lambdaErrorResponse({
           statusCode: 400,
-          message: JSON.stringify(
-            error.issues.map((issue) => ({
-              field: issue.path.join('.'),
-            })),
-          ),
+          message: error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+          })),
         })
       }
 

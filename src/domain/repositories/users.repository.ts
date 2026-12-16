@@ -1,4 +1,3 @@
-import type { Paginator, ScanCommandOutput } from '@aws-sdk/lib-dynamodb'
 import type { User } from '@domain/entities/user.entity'
 
 export abstract class UsersRepository {
@@ -6,7 +5,7 @@ export abstract class UsersRepository {
     users: User[],
   ): Promise<UsersRepository.CreateUsersOutput>
 
-  abstract findAllPaginated(): Paginator<ScanCommandOutput>
+  abstract findAllPaginated(): AsyncIterable<User[]>
 }
 
 export namespace UsersRepository {

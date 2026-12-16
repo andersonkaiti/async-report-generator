@@ -23,9 +23,9 @@ export class ProcessReportUseCase {
     try {
       let currentChunk = 'ID,Nome,E-mail,Cargo\n'
 
-      for await (const {
-        Items: users = [],
-      } of this.usersRepository.findAllPaginated()) {
+      const batches = this.usersRepository.findAllPaginated()
+
+      for await (const users of batches) {
         currentChunk += users
           .map(
             (user) =>

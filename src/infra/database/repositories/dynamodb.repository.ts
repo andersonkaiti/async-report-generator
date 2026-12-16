@@ -1,11 +1,9 @@
 import {
   type DynamoDBDocumentClient,
-  type Paginator,
   PutCommand,
   paginateScan,
-  type ScanCommandOutput,
 } from '@aws-sdk/lib-dynamodb'
-import type { User } from '@domain/entities/user.entity'
+import { User } from '@domain/entities/user.entity'
 import { UsersRepository } from '@domain/repositories/users.repository'
 import { dynamoDBClient } from '@infra/clients/dynamo.client'
 import { Injectable } from '@kernel/decorators/injectable'
@@ -37,12 +35,26 @@ export class UsersDynamoDBRepository extends UsersRepository {
     }
   }
 
-  findAllPaginated(): Paginator<ScanCommandOutput> {
+  async *findAllPaginated(): AsyncIterable<User[]> {
     const paginator = paginateScan(
-      { client: this.dynamoDBClient },
-      { TableName: env.LEADS_TABLE },
+      {
+        client: this.dynamoDBClient,
+      },
+      {
+        TableName: env.LEADS_TABLE,
+      },
     )
 
-    return paginator
+    for await (const { Items = [] } of paginator) {
+      yield Items.map(
+        ({ email, jobTitle, name, id }) =>
+          new User({
+            email,
+            jobTitle,
+            name,
+            id,
+          }),
+      )
+    }
   }
 }
